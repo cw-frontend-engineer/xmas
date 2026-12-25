@@ -423,12 +423,17 @@ function beam(x,y,r,a,warm=true){
 }
 
 function add(){g.save();g.globalCompositeOperation='lighter'}
-function ring(x,y,r,k,a){
+function ring(x,y,r,k,a,outer='#ffcf78',mid='#ffe4a6'){
+  if(a<=.01||r<=.5)return;
   g.save();g.translate(x,y);g.scale(1,k);g.beginPath();g.arc(0,0,r,0,tau);
-  g.strokeStyle='#ffcf78';g.lineWidth=max(px*6,7);g.globalAlpha=a*.12;g.stroke();
-  g.strokeStyle='#ffe4a6';g.lineWidth=max(px*1.8,2);g.globalAlpha=a*.48;g.stroke();
-  g.strokeStyle='#fffdf2';g.lineWidth=max(px*.95,.9);g.globalAlpha=a*.92;g.stroke();
+  g.strokeStyle=outer;g.lineWidth=max(px*6,7);g.globalAlpha=a*.14;g.stroke();
+  g.strokeStyle=mid;g.lineWidth=max(px*1.9,2.1);g.globalAlpha=a*.52;g.stroke();
+  g.strokeStyle='#fffdf2';g.lineWidth=max(px*.95,.95);g.globalAlpha=a*.94;g.stroke();
   g.restore();
+}
+function flashWash(a,color='#fff4d6'){
+  if(a<=.008)return;
+  add();g.globalAlpha=min(.26,a);g.fillStyle=color;g.fillRect(0,0,width,680);g.restore();
 }
 
 // TRUE 1:1 physical pixel mapping! Prevents 1.25x downsampling blur on 1080p/1440p monitors and upscaling blur on Retina/4K.
@@ -732,7 +737,8 @@ function landscape(shore,lift,t){
     }
     g.drawImage(panorama,0,0,width,panorama.height/unit);
   }else g.drawImage(img.night,0,shore-sh,width,sh);
-  aurora(ease(6.05,8.25,t));
+  const auroraBase=ease(6.05,8.25,t),auroraSurge=ease(5.92,6.42,t)*(1-ease(6.42,8.15,t))*.42;
+  aurora(min(1.25,auroraBase+auroraSurge));
   // Crisp twinkling sky stars using direct vector star crosses & sharp cores.
   add();const stars=budget(150,80,44);for(let i=0;i<stars;i++){
     const p=points[i],y=p.v*580+shore-570;
@@ -1051,17 +1057,36 @@ function spruce(t,shore,zoom){
   if(build===1){g.globalAlpha=.99;g.drawImage(img.dressed,-245,0,490,548)}
   else if(build>0)rise(img.dressed,front,true,.99);
   g.restore();g.globalCompositeOperation='lighter';
-  const sparkAmt=ease(5.55,6.22,t),pulse=ease(5.86,6.14,t)*(1-ease(6.14,7.30,t));
+  // Soft diffused golden-ice core bloom while the tree condenses (zero hard edges)
+  const coreCol=ease(1.90,2.55,t)*(1-ease(5.30,6.15,t));
+  if(coreCol>.01){
+    const colH=max(40,515-front+40);
+    haloDraw(goldHalo,0,524-colH*.45,58*(1-.28*build),coreCol*.18,colH*.62);
+    haloDraw(iceHalo,0,524-colH*.55,34*(1-.3*build),coreCol*.12,colH*.48);
+  }
+  const sparkAmt=ease(5.55,6.22,t),pulse=ease(5.86,6.14,t)*(1-ease(6.14,7.45,t));
   const starY=64,breathe=.92+.08*sin(clock*2.4);
-  if(charge>.01){haloDraw(iceHalo,0,starY,76,charge*.68);beam(0,starY,270,charge*.78,false)}
+  if(charge>.01){
+    const imp=clamp((t-5.22)/.76);
+    const impR=mix(195,12,imp*imp);
+    ring(0,starY,impR,1,charge*.78,'#7acbff','#d6f2ff');
+    haloDraw(iceHalo,0,starY,92,charge*.76);
+    beam(0,starY,290,charge*.88,false);
+    // Converging star motes pulled straight into the crystal star before detonation
+    const pullN=budget(34,18,12);
+    for(let m=0;m<pullN;m++){
+      const p=points[m+610],rad=impR*(.65+.5*p.w),ang=p.a+imp*2.8;
+      crispPoint(cos(ang)*rad,starY+sin(ang)*rad,.65+p.z*1.15,charge*(.5+.5*p.h),m%2?'#d6f4ff':'#ffe8ab');
+    }
+  }
   // Soft dual champagne-ice halo behind crystal star + sleek tapered prism rays
-  haloDraw(goldHalo,0,starY,98*breathe,sparkAmt*.26);
-  haloDraw(iceHalo,0,starY,54,sparkAmt*.18);
-  beam(0,starY,218,sparkAmt*.5*breathe,true);
-  g.save();g.translate(0,starY);g.rotate(PI/4);beam(0,0,76,sparkAmt*.3,false);g.rotate(PI/2);beam(0,0,76,sparkAmt*.3,true);g.restore();
+  haloDraw(goldHalo,0,starY,104*breathe,sparkAmt*.28);
+  haloDraw(iceHalo,0,starY,58,sparkAmt*.20);
+  beam(0,starY,228,sparkAmt*.52*breathe,true);
+  g.save();g.translate(0,starY);g.rotate(PI/4);beam(0,0,82,sparkAmt*.32,false);g.rotate(PI/2);beam(0,0,82,sparkAmt*.32,true);g.restore();
   // 3D crystal star body (drawn crisp, NO flat white circle covering the center diamond!)
   g.globalCompositeOperation='source-over';
-  const starSz=88;
+  const starSz=90;
   g.globalAlpha=sparkAmt;g.drawImage(img.star,-starSz*.5,starY-starSz*.5,starSz,starSz);
   g.globalCompositeOperation='lighter';
   // Live scintillation: sequentially dancing diamond sparkles across the 5 crystal tips & center facet
@@ -1070,28 +1095,42 @@ function spruce(t,shore,zoom){
     for(let s=0;s<5;s++){
       const ang=s*tau/5-PI/2;
       const tw=(.5+.5*sin(clock*3.4+s*1.85))**4;
-      if(tw>.12)drawStarCross(g,cos(ang)*tipR,starY+sin(ang)*tipR,4+tw*9.5,sparkAmt*(.35+.65*tw),'#ffffff',s%2?'#a6e0ff':'#ffe08e',true);
+      if(tw>.12)drawStarCross(g,cos(ang)*tipR,starY+sin(ang)*tipR,4+tw*10.5,sparkAmt*(.35+.65*tw),'#ffffff',s%2?'#a6e0ff':'#ffe08e',true);
     }
     const coreTw=.62+.38*sin(clock*4.3);
-    drawStarCross(g,0,starY,9+coreTw*8,sparkAmt*.72,'#ffffff','#fff3c4',true);
-    for(let m=0;m<8;m++){
-      const p=points[m+200],ma=p.a+clock*(.55+p.w*.45)*(m%2?1:-1),mr=26+p.z*26;
-      crispPoint(cos(ma)*mr,starY+sin(ma)*mr*.75,.55+p.h*.85,sparkAmt*(.3+.6*sin(clock*3+p.a)**2),m%2?'#fff6d2':'#d4f0ff');
+    drawStarCross(g,0,starY,10+coreTw*8.5,sparkAmt*.76,'#ffffff','#fff3c4',true);
+    for(let m=0;m<10;m++){
+      const p=points[m+200],ma=p.a+clock*(.58+p.w*.48)*(m%2?1:-1),mr=26+p.z*28;
+      crispPoint(cos(ma)*mr,starY+sin(ma)*mr*.75,.55+p.h*.9,sparkAmt*(.32+.62*sin(clock*3+p.a)**2),m%2?'#fff6d2':'#d4f0ff');
     }
   }
-  haloDraw(goldHalo,0,523,18,shine*.45,50);haloDraw(goldHalo,0,531,106,shine*.42,13);
+  haloDraw(goldHalo,0,523,20,shine*.48,52);haloDraw(goldHalo,0,531,112,shine*.45,14);
   if(pulse){
-    const rr=14+630*clamp((t-5.94)/1.28);
-    haloDraw(goldHalo,0,66,265,pulse*.38);
-    beam(0,66,540,pulse,true);
-    ring(0,66,rr,1,pulse*.92);
-    // Crisp radial starburst shards flying out with the supernova ring.
-    const bursts=budget(64,28,16);
+    const rr=14+680*clamp((t-5.94)/1.36);
+    const rr2=8+470*clamp((t-6.06)/1.28);
+    haloDraw(goldHalo,0,66,300,pulse*.44);
+    haloDraw(iceHalo,0,66,180,pulse*.28);
+    // Rotating 8-ray optical crystal prism burst radiating from the star
+    g.save();g.translate(0,66);g.rotate((t-5.94)*.42);
+    for(let k=0;k<4;k++){
+      g.rotate(PI/4);
+      beam(0,0,k%2?360:580,pulse*(k%2?.65:.95),k%2===0);
+    }
+    g.restore();
+    ring(0,66,rr,1,pulse*.96,'#ffc968','#ffe7a8');
+    if(t>6.06)ring(0,66,rr2,1,pulse*.78,'#6ec8ff','#d8f2ff');
+    // Crisp radial starburst shards with short glowing motion streaks
+    const bursts=budget(110,48,26);
+    g.lineCap='round';
     for(let b=0;b<bursts;b++){
-      const p=points[b],ang=p.a+b*.21,rad=rr*(.84+.3*p.w);
-      const bx=rad*cos(ang),by=66+rad*sin(ang);
-      if(b%4===0)drawStarCross(g,bx,by,3.5+p.z*4.5,pulse*(.55+.45*p.h),'#fffdf2','#ffd478');
-      else crispPoint(bx,by,.95+p.z*1.4,pulse*(.5+.5*p.h),b%3?'#ffe9b3':'#ffffff');
+      const p=points[b],ang=p.a+b*.21,rad=rr*(.82+.34*p.w),inner=max(12,rad-(16+34*p.z)*pulse);
+      const ca=cos(ang),sa=sin(ang),bx=rad*ca,by=66+rad*sa;
+      if(b%2===0){
+        g.strokeStyle=b%4===0?'#8ad4ff':'#ffd47e';g.lineWidth=max(px*.9,1.2);g.globalAlpha=pulse*(.45+.4*p.h);
+        g.beginPath();g.moveTo(inner*ca,66+inner*sa);g.lineTo(bx,by);g.stroke();
+      }
+      if(b%4===0)drawStarCross(g,bx,by,4+p.z*5.2,pulse*(.6+.4*p.h),'#fffdf2',b%8===0?'#9ee0ff':'#ffd478');
+      else crispPoint(bx,by,.95+p.z*1.45,pulse*(.55+.45*p.h),b%3?'#ffe9b3':'#ffffff');
     }
   }
   const active=ease(1.88,2.65,t);
@@ -1102,15 +1141,15 @@ function spruce(t,shore,zoom){
     const q=ease(-85,38,p.y-front),loose=1-q;
     let x=p.x,y=p.y;
     if(loose){x+=loose*cos(t*3.1+p.a)*(108+p.h*260);y+=loose*((p.z-.5)*340+62*sin(p.a+t*2.7))}
-    const waveBoost=sweeping?max(0,1-abs(p.y-shimmerY)/54):0;
+    const waveBoost=sweeping?max(0,1-abs(p.y-shimmerY)/58):0;
     const twinkle=(.5+.5*cos(phase))**5;
-    const intensity=min(1,(.18+.82*twinkle+waveBoost*.45)*max(loose,q)*active);
+    const intensity=min(1,(.20+.80*twinkle+waveBoost*.55)*max(loose,q)*active);
     if(intensity>.03){
       const warm=p.warm||loose>.55&&i%2||waveBoost>.35;
-      const r=.7+p.h*1.35+loose*.4+waveBoost*.35;
-      crispPoint(x,y,r,intensity,warm?'#fff4d0':'#eef8ff',warm?goldHalo:iceHalo,2.4,.28*twinkle+waveBoost*.2);
-      if(i%4===0&&(twinkle>.50||waveBoost>.45)){
-        drawStarCross(g,x,y,3.2+p.z*8.8+waveBoost*2.5,intensity*max(twinkle-.48,waveBoost*.5)*2.0,'#ffffff',warm?'#ffd478':'#9fd6ff');
+      const r=.7+p.h*1.35+loose*.4+waveBoost*.4;
+      crispPoint(x,y,r,intensity,warm?'#fff4d0':'#eef8ff',warm?goldHalo:iceHalo,2.4,.28*twinkle+waveBoost*.22);
+      if(i%4===0&&(twinkle>.48||waveBoost>.42)){
+        drawStarCross(g,x,y,3.4+p.z*9.2+waveBoost*2.8,intensity*max(twinkle-.46,waveBoost*.55)*2.0,'#ffffff',warm?'#ffd478':'#9fd6ff');
       }
     }
     if(forming&&abs(y-front)<48){
@@ -1120,12 +1159,12 @@ function spruce(t,shore,zoom){
   if((forming||sweeping)&&active>0){
     const bandY=forming?front:shimmerY;
     const r=bandY*.341+18;
-    haloDraw(goldHalo,0,bandY,r*1.02,(forming?.12:.14)*active,48);
-    const sparks=budget(240,98,54);
+    haloDraw(goldHalo,0,bandY,r*1.06,(forming?.14:.16)*active,52);
+    const sparks=budget(260,108,60);
     for(let j=0;j<sparks;j++){
-      const p=points[j],x=cos(p.a+t*3.0)*r*sqrt(p.v)*1.18,y=bandY+sin(p.a*2+t*5.6)*15+(p.h-.5)*74;
-      if(j%14===0)drawStarCross(g,x,y,2.8+p.w*2.6,p.z*active*(forming?1:.78),'#ffffff',j%4?'#ffd888':'#a6dcff');
-      else crispPoint(x,y,.6+p.w*.95,p.z*active*(forming?1:.78),j%4?'#ffffff':'#c4e8ff');
+      const p=points[j],x=cos(p.a+t*3.0)*r*sqrt(p.v)*1.2,y=bandY+sin(p.a*2+t*5.6)*15+(p.h-.5)*78;
+      if(j%12===0)drawStarCross(g,x,y,3+p.w*2.8,p.z*active*(forming?1:.84),'#ffffff',j%4?'#ffd888':'#a6dcff');
+      else crispPoint(x,y,.65+p.w*.95,p.z*active*(forming?1:.84),j%4?'#ffffff':'#c4e8ff');
     }
   }
   if(forming){
@@ -1136,39 +1175,63 @@ function spruce(t,shore,zoom){
       crispPoint(u,v,.55+p.z*1.15,dust*(.30+.70*p.u),i%4?'#ffffff':'#ffe4a4');
     }
   }
+  // Enchanted floating golden fireflies rising softly around the finished tree
+  const fireflyFade=ease(6.4,7.8,t);
+  if(fireflyFade>.01){
+    const flies=budget(36,18,10);
+    for(let m=0;m<flies;m++){
+      const p=points[m+910];
+      const prog=(p.v+clock*(.045+p.w*.05))%1;
+      const fy=518-prog*430;
+      const coneR=mix(175,32,prog)*(.45+.7*p.h);
+      const fx=sin(clock*(.9+p.z*.8)+p.a)*coneR;
+      const tw=(.5+.5*sin(clock*(2.4+p.w*2.5)+p.a))**2;
+      const alpha=fireflyFade*ease(0,.15,prog)*(1-ease(.78,1,prog))*(.25+.75*tw);
+      if(m%5===0)drawStarCross(g,fx,fy,3.2+p.z*3.2,alpha,'#fffdf2',m%2?'#ffd888':'#a8e2ff');
+      else crispPoint(fx,fy,.85+p.z*1.05,alpha,m%3?'#ffeeb3':'#dff5ff',m%3?goldHalo:iceHalo,2.8,.28);
+    }
+  }
   if(t>=1.82&&t<=5.85)spiralTrails(t);
   g.restore();
 }
 
-// Graceful golden wish-star gliding across the newly lit aurora sky (integrated in the lakeside scene).
-function shootingStar(t){
-  if(t<6.55||t>8.45)return;
-  const f=clamp((t-6.55)/1.72);
-  const fade=ease(0,.14,f)*(1-ease(.72,1,f));
+// Triple meteor shower wish across the aurora sky (1 grand golden hero meteor + 2 icy companion meteors).
+function drawMeteor(t,startT,dur,sxFrac,exFrac,baseY,riseY,arcAmp,hero){
+  if(t<startT||t>startT+dur)return;
+  const f=clamp((t-startT)/dur);
+  const fade=ease(0,.14,f)*(1-ease(.70,1,f));
   if(fade<=.01)return;
-  const startX=width*(mobile?.08:.12),endX=width*(mobile?.92:.82);
-  const baseY=mobile?158:146,riseY=mobile?88:84;
-  const segs=budget(32,20,14),trailPts=[];
+  const startX=width*sxFrac,endX=width*exFrac;
+  const segs=budget(hero?34:22,hero?20:14,hero?14:10),trailPts=[];
   for(let j=0;j<=segs;j++){
-    const q=max(0,f-j*.011);
-    trailPts.push([mix(startX,endX,q),baseY-riseY*q-28*sin(PI*q)]);
+    const q=max(0,f-j*(hero?.0115:.010));
+    trailPts.push([mix(startX,endX,q),baseY-riseY*q-arcAmp*sin(PI*q)]);
   }
   if(trailPts.length<2)return;
-  add();g.lineCap='round';g.lineJoin='round';
+  const glowColor=hero?'#ffc864':'#84d2ff';
+  const sparkColor=hero?'#ffe29c':'#c8eeff';
+  g.lineCap='round';g.lineJoin='round';
   for(let j=0;j<trailPts.length-1;j++){
     const k1=1-j/segs;
     g.beginPath();g.moveTo(trailPts[j][0],trailPts[j][1]);g.lineTo(trailPts[j+1][0],trailPts[j+1][1]);
-    g.strokeStyle='#ffc864';g.lineWidth=max(px*2.2,2.8*k1);g.globalAlpha=fade*.34*k1;g.stroke();
-    g.strokeStyle='#fffdf4';g.lineWidth=max(px*.9,1.1*k1);g.globalAlpha=fade*.95*k1;g.stroke();
+    g.strokeStyle=glowColor;g.lineWidth=max(px*(hero?2.4:1.6),(hero?3.4:2.0)*k1);g.globalAlpha=fade*(hero?.42:.30)*k1;g.stroke();
+    g.strokeStyle='#fffdf4';g.lineWidth=max(px*.9,(hero?1.3:.85)*k1);g.globalAlpha=fade*(hero?.98:.88)*k1;g.stroke();
   }
   const [hx,hy]=trailPts[0];
-  haloDraw(goldHalo,hx,hy,46,fade*.32);
-  drawStarCross(g,hx,hy,mobile?16:22,fade,'#ffffff','#ffd888',true);
-  beam(hx,hy,mobile?95:145,fade*.72,true);
+  haloDraw(hero?goldHalo:iceHalo,hx,hy,hero?54:30,fade*(hero?.36:.26));
+  drawStarCross(g,hx,hy,hero?(mobile?18:25):(mobile?10:14),fade,'#ffffff',hero?'#ffd888':'#9ed8ff',true);
+  beam(hx,hy,hero?(mobile?110:168):(mobile?52:82),fade*(hero?.78:.5),hero);
   for(let j=1;j<segs;j+=2){
-    const p=points[j+700],[tx0,ty0]=trailPts[j];
-    crispPoint(tx0+(p.w-.5)*6,ty0+(p.h-.5)*6,.55+p.z*.9,fade*(1-j/segs)*.82,j%3?'#ffffff':'#ffe29c');
+    const p=points[j+(hero?700:760)],[tx0,ty0]=trailPts[j];
+    crispPoint(tx0+(p.w-.5)*6,ty0+(p.h-.5)*6,.55+p.z*(hero?.95:.65),fade*(1-j/segs)*.84,j%3?'#ffffff':sparkColor);
   }
+}
+function shootingStar(t){
+  if(t<6.50||t>8.60)return;
+  add();
+  drawMeteor(t,6.55,1.65,mobile?.06:.10,mobile?.94:.84,mobile?162:150,mobile?90:86,28,true);
+  drawMeteor(t,6.88,1.35,mobile?.14:.22,mobile?.88:.76,mobile?112:102,mobile?56:58,18,false);
+  drawMeteor(t,7.22,1.25,mobile?.02:.04,mobile?.64:.54,mobile?200:192,mobile?74:66,22,false);
   g.restore();
 }
 
@@ -1223,15 +1286,28 @@ function portal(t){
   const sz=t<.95?1-fall*.72:.28+out*1.28;
   disc(clock,sz,1-ease(1.38,2.28,t),fall*1.45+out*1.65);
   const k=mobile?min(1,width/470):1;
+  if(t>=0&&t<.96){
+    add();
+    const conv=mix(190,18,uDrop*uDrop);
+    ring(cx,492,conv,.22,ease(0,.2,t)*(1-ease(.82,.96,t))*.78,'#78c8ff','#daf3ff');
+    g.restore();
+  }
   if(t<.98){
     const fy=152+340*uDrop*uDrop*(2.05-1.05*uDrop);
     if(t>0){
       add();
-      const tail=budget(28,16,10);
+      const tail=budget(34,20,12);
       for(let j=0;j<tail;j++){
         const p=points[j+520],d=j/tail;
-        const ty=fy-d*115*(.3+.7*uDrop),tx=cx+(p.w-.5)*14*d;
-        crispPoint(tx,ty,.55+p.z*.9,(1-d)*ease(0,.18,t)*(1-ease(.85,.98,t))*.78,j%3?'#e8f7ff':'#ffe8b5');
+        const ty=fy-d*128*(.3+.7*uDrop),tx=cx+(p.w-.5)*16*d;
+        crispPoint(tx,ty,.55+p.z*.95,(1-d)*ease(0,.18,t)*(1-ease(.85,.98,t))*.84,j%3?'#e8f7ff':'#ffe8b5');
+      }
+      // Orbiting sparks accelerating around the falling snowflake
+      const orb=budget(18,10,6);
+      for(let m=0;m<orb;m++){
+        const p=points[m+560],ang=p.a+t*(4.2+uDrop*6.5);
+        const rr=mix(68,14,uDrop)*(.5+.65*p.w);
+        crispPoint(cx+cos(ang)*rr,fy+sin(ang)*rr*.28,.65+p.z*1.05,ease(0,.18,t)*(1-ease(.85,.98,t))*.9,m%2?'#ffe8a6':'#c8eeff');
       }
       g.restore();
     }
@@ -1239,109 +1315,146 @@ function portal(t){
   }
   if(t<.76)return;
   add();const burst=ease(.76,1.02,t)*(1-ease(1.18,2.28,t));
-  haloDraw(goldHalo,cx,492,370,burst*.28);
-  crispPoint(cx,492,16,burst*.82,'#fffdf2',whiteHalo,3.8,.45);
-  beam(cx,492,360,burst,true);
-  for(let i=0;i<3;i++){let q=clamp((t-.88-i*.14)/.95);if(q>0&&q<1)ring(cx,492,520*q,.2,(1-q)*.95)}
-  const drops=budget(1250,540,260),tails=budget(58,30,16);
+  haloDraw(goldHalo,cx,492,390,burst*.30);
+  haloDraw(iceHalo,cx,492,230,burst*.20);
+  haloDraw(whiteHalo,cx,492,68,burst*.82);
+  haloDraw(goldHalo,cx,432,54,burst*.16,155);
+  drawStarCross(g,cx,492,48,burst*.95,'#ffffff','#ffd98a',true);
+  crispPoint(cx,492,3.2,burst*.95,'#ffffff');
+  beam(cx,492,410,burst*.92,true);
+  for(let i=0;i<4;i++){
+    const q=clamp((t-.88-i*.115)/1.02);
+    if(q>0&&q<1)ring(cx,492,540*q,.2,(1-q)*.96,i%2?'#78ccff':'#ffcf78',i%2?'#dcf4ff':'#ffe4a6');
+  }
+  const drops=budget(1380,620,300),tails=budget(72,38,20);
   g.lineCap='round';
   for(let i=0;i<drops;i++){
     const p=points[i],u=clamp((t-.86-p.h*.32)/(1.18+p.z*.62)); if(!u||u>=1)continue;
-    const vx=(p.u-.5)*1360*min(1,width/1000),dy=215+540*p.v;
+    const vx=(p.u-.5)*1360*min(1,width/1000),dy=215+560*p.v;
     const x=cx+vx*u+sin(p.a+u*5)*u*43,y=492-u*dy+u*u*205;
     const a=ease(0,.16,u)*(1-ease(.36,1,u));
-    g.globalAlpha=min(1,a*.92);
+    g.globalAlpha=min(1,a*.94);
     g.fillStyle=i%4?'#fff0c2':'#d4f0ff';
-    const szDrop=max(px*.95,.75+p.w*.95);
+    const szDrop=max(px*.95,.75+p.w*1.0);
     g.fillRect(x-szDrop*.5,y-szDrop*.5,szDrop,szDrop*1.5);
     if(i<tails){
-      const qTail=max(0,u-.15),qMid=max(0,u-.065);
+      const qTail=max(0,u-.14),qMid=max(0,u-.06);
       const tx0=cx+vx*qTail+sin(p.a+qTail*5)*qTail*43,ty0=492-qTail*dy+qTail*qTail*205;
       const mx=cx+vx*qMid+sin(p.a+qMid*5)*qMid*43,my=492-qMid*dy+qMid*qMid*205;
       const warm=i%3!==0;
-      g.strokeStyle=warm?'#ffca6a':'#8cd0ff';g.lineWidth=max(px*1.3,1.5);g.globalAlpha=a*.48;
+      g.strokeStyle=warm?'#ffca6a':'#8cd0ff';g.lineWidth=max(px*1.1,1.25);g.globalAlpha=a*.38;
       g.beginPath();g.moveTo(x,y);g.lineTo(tx0,ty0);g.stroke();
-      g.strokeStyle='#fffdf2';g.lineWidth=max(px*.8,.85);g.globalAlpha=a*.92;
+      g.strokeStyle='#fffdf2';g.lineWidth=max(px*.75,.8);g.globalAlpha=a*.86;
       g.beginPath();g.moveTo(x,y);g.lineTo(mx,my);g.stroke();
-      crispPoint(x,y,1.55,a,'#ffffff',warm?goldHalo:iceHalo,2.5,.32);
+      crispPoint(x,y,1.45,a,'#ffffff',warm?goldHalo:iceHalo,2.8,.36);
     }
   }g.restore();
 }
 
-// Smooth vector multi-pass spiral ribbons + razor-sharp trailing spark motes converging straight to the crystal star.
+// 10 counter-swirling gold & aurora-ice comet ribbons converging directly onto the 3D crystal star.
 function spiralTrails(t){
-  const alpha=ease(1.82,2.45,t)*(1-ease(5.28,5.82,t));if(!alpha)return;
-  const segments=budget(30,18,12);
-  for(let i=0;i<7;i++){
-    const warm=i%3!==0;
+  const alpha=ease(1.82,2.40,t)*(1-ease(5.28,5.84,t));if(!alpha)return;
+  const segments=budget(34,20,13);
+  for(let i=0;i<10;i++){
+    const warm=i%2===0,dir=i<6?1:-1;
     const pts=[];
     for(let j=0;j<segments;j++){
-      const k=j*34/segments,q=t-k*.0125,u=clamp((q-1.88-i*.065)/3.18),a=q*4.2+i*2.54;
-      const r=(302-i*10)*(1-u)**.86;
-      pts.push([r*cos(a),496-u*432+r*.28*sin(a)-i*4*(1-u),k]);
+      const k=j*36/segments,q=t-k*.0135,u=clamp((q-1.86-i*.048)/3.14);
+      const a=dir*q*(i<6?4.4:3.3)+i*2.18;
+      const r=(310-i*8)*(1-u)**.84;
+      pts.push([r*cos(a),496-u*432+r*.28*sin(a)-i*3*(1-u),k]);
     }
     const [hx,hy]=pts[0];
     const mid=max(1,(pts.length*.55)|0);
     g.lineCap='round';g.lineJoin='round';
     g.beginPath();g.moveTo(hx,hy);
     for(let j=1;j<pts.length;j++)g.lineTo(pts[j][0],pts[j][1]);
-    g.strokeStyle=warm?'#ffbe5c':'#7cc4ff';g.globalAlpha=alpha*.24;g.lineWidth=max(px*3.4,4);g.stroke();
-    g.strokeStyle=warm?'#ffda90':'#a8dcff';g.globalAlpha=alpha*.62;g.lineWidth=max(px*1.6,1.65);g.stroke();
+    g.strokeStyle=warm?'#ffbe5c':'#6ec8ff';g.globalAlpha=alpha*.26;g.lineWidth=max(px*3.8,4.6);g.stroke();
+    g.strokeStyle=warm?'#ffdc96':'#aae2ff';g.globalAlpha=alpha*.68;g.lineWidth=max(px*1.7,1.8);g.stroke();
     g.beginPath();g.moveTo(hx,hy);
     for(let j=1;j<=mid;j++)g.lineTo(pts[j][0],pts[j][1]);
-    g.strokeStyle='#fffdf4';g.globalAlpha=alpha*.95;g.lineWidth=max(px*.85,.85);g.stroke();
+    g.strokeStyle='#fffdf4';g.globalAlpha=alpha*.96;g.lineWidth=max(px*.9,.95);g.stroke();
 
-    drawStarCross(g,hx,hy,16,alpha,'#ffffff',warm?'#ffd278':'#9ed6ff',true);
+    haloDraw(warm?goldHalo:iceHalo,hx,hy,20,alpha*.45);
+    drawStarCross(g,hx,hy,17,alpha,'#ffffff',warm?'#ffd278':'#9ed8ff',true);
     for(let j=1;j<pts.length;j++){
-      const [x,y,k]=pts[j],p=points[i*35+(k|0)];
-      crispPoint(x+(p.v-.5)*k*.72,y+(p.w-.5)*k*.82,max(px*.65,(1-k/38)*1.15),alpha*(.25+.75*p.u)*(1-k/36),warm?'#ffeeb8':'#dcf2ff');
+      const [x,y,k]=pts[j],p=points[(i*35+(k|0))%points.length];
+      crispPoint(x+(p.v-.5)*k*.76,y+(p.w-.5)*k*.86,max(px*.65,(1-k/40)*1.25),alpha*(.25+.75*p.u)*(1-k/38),warm?'#ffeeb8':'#dcf4ff');
     }
   }
 }
 
-// Pure crisp vector pyrotechnics: continuous tapered glowing streaks + white-hot spark heads + crackling star glints.
-function fireworks(t){
-  if(t<8.05)return;
-  const moment=(t-8.05)/1.28,n=Math.floor(moment),rays=budget(84,38,24),steps=budget(9,5,4);
+// Multi-palette double-shell chrysanthemum fireworks with shimmering live lake reflections!
+const fwPalettes=[
+  {outer:'#ffb84c',inner:'#fff6d6',halo:goldHalo,cross:'#ffd97a',refl:'255,186,80'},
+  {outer:'#6ec8ff',inner:'#ecf9ff',halo:iceHalo,cross:'#98dcff',refl:'116,204,255'},
+  {outer:'#ff9eb8',inner:'#fff2f6',halo:goldHalo,cross:'#ffbfd0',refl:'255,160,188'},
+  {outer:'#72f0be',inner:'#ecfff6',halo:iceHalo,cross:'#a0f5d4',refl:'116,238,190'}
+];
+function fireworks(t,shore){
+  if(t<7.95)return;
+  const moment=(t-7.95)/1.22,n=Math.floor(moment),rays=budget(90,46,28),steps=budget(10,6,4);
   add();g.lineCap='round';g.lineJoin='round';
   for(let i=max(0,n-1);i<=n;i++){
-    const age=(moment-i)*1.28,slot=points[(i*19+43)%points.length],left=i%3===1;
-    const x=width*(left?.11+.07*slot.z:.74+.14*slot.u),y=mobile?181+slot.h*110:left?54+slot.h*41:87+slot.h*104;
-    const scale=(mobile?min(.58,width/790):min(1,width/1170))*(.72+slot.v*.42);
+    const age=(moment-i)*1.22,slot=points[(i*19+43)%points.length],left=i%3===1,pal=fwPalettes[i%fwPalettes.length];
+    const x=mobile?(left?width*(.18+.16*slot.z):width*(.66+.18*slot.u)):width*(left?.10+.09*slot.z:.72+.16*slot.u);
+    const y=mobile?(168+slot.h*120):(left?52+slot.h*58:78+slot.h*112);
+    const scale=(mobile?min(.78,width/520):min(1.06,width/1120))*(.78+slot.v*.42);
+    const reflFade=max(0,1-ease(.25,1.55,age));
+    // Live shimmering firework reflection on the lake surface directly beneath each burst
+    if(reflFade>.02&&shore<675){
+      const rw=(mobile?26:42)*scale,rh=min(680-shore,95);
+      for(let r=0;r<4;r++){
+        const ry=shore+8+r*(rh/4)+sin(clock*3+r)*2;
+        const rx=x+sin(clock*2.2+i+r)*5;
+        g.globalAlpha=reflFade*(.16-.03*r);
+        g.fillStyle=`rgb(${pal.refl})`;
+        g.fillRect(rx-rw*(.9-.15*r),ry,rw*(1.8-.3*r),max(px*1.5,2.2));
+      }
+    }
     g.save();g.translate(x,y);g.scale(scale,scale);
-    if(age<.45){
-      haloDraw(goldHalo,0,0,85,exp(-age*6)*.55);
-      drawStarCross(g,0,0,28*exp(-age*4.5),exp(-age*5),'#ffffff','#ffd982',true);
+    if(age<.48){
+      haloDraw(pal.halo,0,0,96,exp(-age*5.5)*.62);
+      drawStarCross(g,0,0,32*exp(-age*4.2),exp(-age*4.6),'#ffffff',pal.cross,true);
+    }
+    // Inner crisp sparkling diamond ring core
+    const innerLife=1.05,innerDec=1-ease(.25,innerLife,age);
+    if(innerDec>.02){
+      const innerN=budget(20,12,8),ir=(1-exp(-age*3.1))*36;
+      for(let m=0;m<innerN;m++){
+        const ang=m*tau/innerN+i*.3;
+        crispPoint(cos(ang)*ir,sin(ang)*ir+age*age*14,1.25,innerDec*.92,'#ffffff',pal.halo,2.2,.24);
+      }
     }
     for(let band=0;band<5;band++){
-      const life=1.36+band*.27,decay=1-ease(life*.34,life,age);if(!decay)continue;
+      const life=1.38+band*.28,decay=1-ease(life*.34,life,age);if(!decay)continue;
       for(let j=band;j<rays;j+=5){
-        const p=points[(i*61+j)%points.length],th=j*2.4+p.h*.17,vx=cos(th)*(52+p.u*54),vy=sin(th)*(49+p.u*55);
+        const p=points[(i*61+j)%points.length],th=j*2.4+p.h*.17,vx=cos(th)*(56+p.u*58),vy=sin(th)*(52+p.u*58);
         const flicker=.72+.28*cos(16*age+p.a);
         const lum=decay*flicker;
-        let hx=0,hy=0,tx=0,ty=0;
+        let hx=0,hy=0;
         const pts=[];
         for(let k=0;k<steps;k++){
-          const u=max(0,age-k*10/steps*(.013+.025*age)),d=1-exp(-u*2.12),px0=vx*d+u*5,py0=vy*d+u*u*35;
+          const u=max(0,age-k*10/steps*(.014+.025*age)),d=1-exp(-u*2.12),px0=vx*d+u*5,py0=vy*d+u*u*35;
           if(u<=0)break;
           pts.push([px0,py0]);
         }
         if(pts.length>1){
           [hx,hy]=pts[0];
           const mid=min(pts.length-1,max(1,(pts.length/2)|0));
-          g.strokeStyle='#ffb84c';g.lineWidth=max(px*1.1,1.35);g.globalAlpha=min(1,lum*.45);
+          g.strokeStyle=pal.outer;g.lineWidth=max(px*1.2,1.5);g.globalAlpha=min(1,lum*.52);
           g.beginPath();g.moveTo(hx,hy);
           for(let k=1;k<pts.length;k++)g.lineTo(pts[k][0],pts[k][1]);
           g.stroke();
-          g.strokeStyle='#fff6d6';g.lineWidth=max(px*.75,.85);g.globalAlpha=min(1,lum*.94);
+          g.strokeStyle=pal.inner;g.lineWidth=max(px*.8,.9);g.globalAlpha=min(1,lum*.96);
           g.beginPath();g.moveTo(hx,hy);
           for(let k=1;k<=mid;k++)g.lineTo(pts[k][0],pts[k][1]);
           g.stroke();
         }else if(pts.length===1){
           [hx,hy]=pts[0];
         }else continue;
-        crispPoint(hx,hy,max(px*1.05,1.25+p.w*.95),lum,'#fffdf2',goldHalo,2.8,.22);
-        if(j%3===0&&flicker>.82)drawStarCross(g,hx,hy,5.2+p.w*2.4,lum*.95,'#ffffff','#ffd97a');
+        crispPoint(hx,hy,max(px*1.05,1.35+p.w*.95),lum,'#fffdf2',pal.halo,2.9,.24);
+        if(j%3===0&&flicker>.78)drawStarCross(g,hx,hy,5.8+p.w*2.6,lum*.98,'#ffffff',pal.cross);
       }
     }g.restore();
   }g.restore();
@@ -1386,8 +1499,12 @@ function scene(t,dt=0){
     reflection(shore,ease(3.10,5.20,t)*(.65+.35*ease(5.95,7.10,t)));
     spruce(t,shore,1);
   }
-  fireworks(t);
+  fireworks(t,shore);
   snow(clock,.86);
+  const impactFlash=ease(.88,.96,t)*(1-ease(.96,1.36,t))*.15;
+  const starFlash=ease(5.90,6.02,t)*(1-ease(6.02,6.48,t))*.24;
+  flashWash(impactFlash,'#d8f2ff');
+  flashWash(starFlash,'#fff4d6');
   emitAndDrawPenDust(dt);
 }
 
